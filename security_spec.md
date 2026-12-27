@@ -1,0 +1,26 @@
+# Security Specification — VITRINE LOCAL (Etapa 1 — SaaS Multiempresa)
+
+## 1. Data Invariants
+1. **Multi-Tenant Isolation**: Every `Store` belongs strictly to one `ownerId` (`request.auth.uid`). No merchant can read unpublished stores, read private subcollections (`banners`, `visits`), or create/update/delete stores, products, banners, media, or slug reservations belonging to another merchant.
+2. **PII Isolation**: Private user account records (`/users/{userId}`) containing `email` and future billing fields (`planTier`, `subscriptionStatus`) are strictly accessible only to `request.auth.uid == userId` (`allow list: if false`). Self-upgrading `planTier` or `subscriptionStatus` on creation or update is forbidden (`planTier == 'free'`).
+3. **Subcollection Parent Verification (Master Gate)**: Every write to `/stores/{storeId}/products/{productId}`, `/stores/{storeId}/banners/{bannerId}`, and `/stores/{storeId}/media/{mediaId}` verifies that the parent store exists and `get(.../stores/{storeId}).data.ownerId == request.auth.uid`, plus `incoming().storeId == storeId` and `incoming().ownerId == request.auth.uid`.
+4. **Global Unique Storefront Slugs (Atomicity Guarantee)**: Every store creation and slug rename MUST atomically own `/slugs/{slug}` with `slug == incoming().slug`, `storeId == storeId`, and `ownerId == request.auth.uid` (verified via `getAfter()` in the same transaction/batch). A second merchant cannot overwrite, hijack, update, or delete an existing `/slugs/{slug}` reservation. Listing `/slugs` is disabled (`allow list: if false`); only direct `get` is permitted for public URL resolution and availability checks.
+5. **Public Vitrine Boundary**: Only stores with `isPublished == true` can be queried or viewed publicly. Their public products and individual referenced media documents (`get`) are readable; unpublished stores, `banners`, `visits`, and media collection `list` remain strictly restricted to the store owner.
+6. **Visit Counter Integrity**: Public visitors can only `create` an immutable visit event (`/stores/{storeId}/visits/{visitId}`) with `visitedAt == request.time` and `source in ['vitrine', 'link', 'qrcode']` on published stores; they cannot read, list, update, or delete visit records.
+7. **Temporal & Immutable Field Integrity**: `createdAt` must equal `request.time` on creation and remain equal to `existing().createdAt` on update. `updatedAt` must equal `request.time` on both creation and update. `ownerId`, `uid`, and `storeId` are immutable after creation.
+8. **Firebase Storage Isolation (`storage.rules`)**: Default-deny catch-all at root. Even while Storage is not actively provisioned, `/stores/{storeId}/{folder}/{fileName}` enforces strict folder allowlist (`logo`, `cover`, `products`), `firestore.get()` ownership validation for writes/deletes (`ownerId == request.auth.uid` and `email_verified == true`), 5 MB size cap, `image/(jpeg|png|webp)` content-type check, and read access only for the store owner or when the store is published (`isPublished == true`).
+
+## 2. Adversarial Payloads & Cross-Tenant Matrix (Tested in Firebase Emulator)
+All malicious payloads below must return `PERMISSION_DENIED`:
+1. **Unverified Email Store Create**: Authenticated user with `email_verified: false` attempts to create `/stores/store_1`.
+2. **Identity Spoofing on Store Create**: Merchant A (`uid_a`) creates `/stores/store_1` with `ownerId: "uid_b"`.
+3. **Shadow Field Injection ("Ghost Field")**: Merchant A creates `/stores/store_1` including extra field `isVerifiedPartner: true`.
+4. **Privilege Escalation on User Profile**: Merchant A creates or updates `/users/uid_a` setting `planTier: "pro"` or `subscriptionStatus: "canceled"`.
+5. **Cross-Tenant User Profile Snooping**: Merchant B attempts `get` on `/users/uid_a` or `list` on `/users`.
+6. **Cross-Tenant Unpublished Store Read & Store Mutation**: Merchant B attempts `get` on Merchant A's unpublished store, `update` or `delete` on Merchant A's published store.
+7. **Cross-Tenant Product Injection, Edit & Delete**: Merchant B attempts `create`, `update`, and `delete` on `/stores/store_a/products/...`, plus `get`/`list` on Merchant A's unpublished store products.
+8. **Cross-Tenant Banner Snooping & Mutation**: Merchant B attempts `get`, `list`, `create`, `update`, and `delete` on `/stores/store_a/banners/...` (even when Store A is published).
+9. **Cross-Tenant Media & Visit Log Isolation**: Merchant B attempts `list`/`create`/`delete` on `/stores/store_a/media`, and `get`/`list`/`delete` on `/stores/store_a/visits`.
+10. **Slug Hijack & Collision Prevention**: Merchant B attempts to reserve Merchant A's existing `/slugs/loja-alpha`, delete `/slugs/loja-alpha`, create a store using `loja-alpha` without owning `/slugs/loja-alpha`, or `list` `/slugs`.
+11. **ID Poisoning, Value Poisoning & Client Timestamp Forgery**: Overlong/invalid IDs (`../evil`), negative prices or `promoPrice >= price`, client-forged `createdAt`, or immutable `ownerId` mutation.
+12. **Storage Cross-Tenant Protection**: Merchant B attempts to upload/overwrite/delete `/stores/store_a/products/item.jpg` or read files from Merchant A's unpublished store; Merchant A attempts to upload non-image or >5 MB file.

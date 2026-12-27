@@ -1,0 +1,6 @@
+{
+  "name": "VITRINE LOCAL",
+  "description": "Sua loja. Sua vitrine. Seu marketing. Plataforma SaaS de marketing digital, banners promocionais e vitrine com pedidos via WhatsApp para negócios locais.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

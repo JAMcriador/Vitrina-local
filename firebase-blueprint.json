@@ -1,0 +1,544 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private merchant account profile and future subscription readiness state.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the merchant."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Merchant display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Merchant verified email address."
+        },
+        "activeStoreId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "description": "Currently selected store ID in the SaaS workspace."
+        },
+        "planTier": {
+          "type": "string",
+          "enum": ["free", "starter", "pro"],
+          "description": "Subscription tier prepared for future billing integration."
+        },
+        "subscriptionStatus": {
+          "type": "string",
+          "enum": ["active", "trialing", "past_due", "canceled"],
+          "description": "Subscription status prepared for future billing integration."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "planTier",
+        "subscriptionStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Store": {
+      "title": "Store",
+      "description": "Commercial establishment profile, visual identity, and public storefront settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the merchant who owns this establishment."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Commercial name of the business."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "URL-safe public slug for the digital storefront."
+        },
+        "segment": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50,
+          "description": "Business segment (e.g., Padaria, Moda, Mercado, Beleza)."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Commercial description shown on the public storefront."
+        },
+        "whatsapp": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20,
+          "pattern": "^[0-9+()\\-\\s]{8,20}$",
+          "description": "Commercial WhatsApp number for customer orders."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200,
+          "description": "Physical store address."
+        },
+        "openingHours": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140,
+          "description": "Business operating hours."
+        },
+        "logoUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "description": "URL of the store logo in Firebase Storage or bundled asset."
+        },
+        "coverUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "description": "URL of the store cover banner."
+        },
+        "primaryColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Primary brand hex color."
+        },
+        "secondaryColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Secondary brand hex color."
+        },
+        "accentColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Accent CTA brand hex color."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether the digital storefront is publicly accessible."
+        },
+        "isDemo": {
+          "type": "boolean",
+          "description": "Marks clearly labeled demonstration content."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "slug",
+        "segment",
+        "whatsapp",
+        "primaryColor",
+        "secondaryColor",
+        "accentColor",
+        "isPublished",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product belonging to a specific store.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent store document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID matching parent store."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Product name."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50,
+          "description": "Product category."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Product description."
+        },
+        "price": {
+          "type": "number",
+          "description": "Regular price in BRL."
+        },
+        "promoPrice": {
+          "type": "number",
+          "description": "Optional promotional price in BRL (0 when inactive)."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "description": "Original product photo URL."
+        },
+        "processedImageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "description": "Optional transparent PNG cutout prepared for banners, stored separately."
+        },
+        "useProcessedInBanner": {
+          "type": "boolean",
+          "description": "Whether Banner Studio defaults to the processed transparent PNG version."
+        },
+        "imageProvider": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "Origin source name of the product image (e.g., Open Food Facts)."
+        },
+        "imageLicense": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "License terms for the product image and metadata."
+        },
+        "imageSourceUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "description": "Official source URL of the product image."
+        },
+        "imageAttributionLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140,
+          "description": "Short attribution label (e.g., brand and packaging quantity)."
+        },
+        "isAvailable": {
+          "type": "boolean",
+          "description": "Whether the product is available for sale."
+        },
+        "isDemo": {
+          "type": "boolean",
+          "description": "Marks clearly labeled demonstration content."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "storeId",
+        "ownerId",
+        "name",
+        "category",
+        "price",
+        "promoPrice",
+        "isAvailable",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Saved promotional banner configuration created in the Banner Studio.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent store document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID matching parent store."
+        },
+        "productId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "description": "Linked product ID if any."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 90,
+          "description": "Banner commercial headline."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140,
+          "description": "Banner supporting callout text."
+        },
+        "ctaText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 45,
+          "description": "Banner call-to-action label."
+        },
+        "badgeText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30,
+          "description": "Optional top promo label."
+        },
+        "templateId": {
+          "type": "string",
+          "enum": ["oferta-relampago", "vitrine-elegante", "destaque-dia", "combo-especial"],
+          "description": "Selected layout template."
+        },
+        "format": {
+          "type": "string",
+          "enum": ["stories", "instagram", "whatsapp", "whatsapp-status"],
+          "description": "Target export aspect ratio."
+        },
+        "displayPrice": {
+          "type": "number",
+          "description": "Exact promotional or regular price rendered on canvas."
+        },
+        "originalPrice": {
+          "type": "number",
+          "description": "Original price shown struck through when in promo."
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Exact product name rendered on canvas."
+        },
+        "productImageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "description": "Product image URL used on the banner."
+        },
+        "productCount": {
+          "type": "integer",
+          "description": "Number of products featured on the banner (1 to 6)."
+        },
+        "itemsJson": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 4500,
+          "description": "Optional serialized list of up to 6 edited product items for reloading multi-product banners."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "storeId",
+        "ownerId",
+        "title",
+        "ctaText",
+        "templateId",
+        "format",
+        "displayPrice",
+        "originalPrice",
+        "productName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VisitEvent": {
+      "title": "VisitEvent",
+      "description": "Anonymous storefront visit event recorded when a shopper opens the public Vitrine Digital.",
+      "type": "object",
+      "properties": {
+        "visitedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the visit."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["vitrine", "link", "qrcode"],
+          "description": "Entry source for the storefront view."
+        }
+      },
+      "required": ["visitedAt", "source"]
+    },
+    "StoreMedia": {
+      "title": "StoreMedia",
+      "description": "Compressed image asset stored for a store when Firebase Storage bucket is not provisioned.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent store document ID."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID matching parent store."
+        },
+        "folder": {
+          "type": "string",
+          "enum": ["logo", "cover", "products"],
+          "description": "Asset folder category."
+        },
+        "contentType": {
+          "type": "string",
+          "enum": ["image/jpeg", "image/png", "image/webp"],
+          "description": "MIME type of the compressed image."
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 400000,
+          "description": "Base64-encoded compressed image data URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": ["storeId", "ownerId", "folder", "contentType", "dataUrl", "createdAt"]
+    },
+    "StoreSlug": {
+      "title": "StoreSlug",
+      "description": "Global unique public storefront URL slug reservation mapping a slug to a single store and owner.",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "description": "Reserved public slug matching the document ID."
+        },
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Store document ID that owns this slug."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Merchant UID that owns the store and slug reservation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": ["slug", "storeId", "ownerId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private merchant user profiles isolated by userId."
+    },
+    "/slugs/{slug}": {
+      "schema": { "$ref": "#/entities/StoreSlug" },
+      "description": "Globally unique storefront slug reservations preventing duplicate custom URLs across merchants."
+    },
+    "/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/Store" },
+      "description": "Multi-tenant business establishments owned by authenticated merchants."
+    },
+    "/stores/{storeId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalog products scoped to a specific store."
+    },
+    "/stores/{storeId}/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Saved promotional banner configurations scoped to a specific store."
+    },
+    "/stores/{storeId}/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/VisitEvent" },
+      "description": "Storefront visit analytics events counted by the merchant dashboard."
+    },
+    "/stores/{storeId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/StoreMedia" },
+      "description": "Compressed product, logo, and cover images scoped to a store."
+    }
+  }
+}

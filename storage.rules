@@ -1,0 +1,80 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Negação padrão global: bloqueia qualquer acesso fora das rotas permitidas abaixo
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFolder(folder) {
+      return folder in ['logo', 'cover', 'products'];
+    }
+
+    function isValidFileName(fileName) {
+      return fileName is string
+        && fileName.size() >= 1
+        && fileName.size() <= 160
+        && fileName.matches('^[a-zA-Z0-9._\\-]+$');
+    }
+
+    function storeExists(storeId) {
+      return firestore.exists(/databases/(default)/documents/stores/$(storeId));
+    }
+
+    function isStoreOwner(storeId) {
+      return isSignedIn()
+        && storeExists(storeId)
+        && firestore.get(/databases/(default)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
+    }
+
+    function isStorePublished(storeId) {
+      return storeExists(storeId)
+        && firestore.get(/databases/(default)/documents/stores/$(storeId)).data.isPublished == true;
+    }
+
+    // Arquivos isolados por estabelecimento:
+    // - Leitura individual: apenas dono da loja ou loja publicada (para exibir na vitrine)
+    // - Listagem de arquivos: bloqueada para terceiros (apenas dono da loja)
+    // - Upload/substituição: apenas dono autenticado e verificado, imagem válida até 5 MB
+    // - Exclusão: apenas dono autenticado e verificado
+    match /stores/{storeId}/{folder}/{fileName} {
+      allow get: if isValidId(storeId)
+        && isValidFolder(folder)
+        && isValidFileName(fileName)
+        && (isStoreOwner(storeId) || isStorePublished(storeId));
+
+      allow list: if isValidId(storeId)
+        && isValidFolder(folder)
+        && isStoreOwner(storeId);
+
+      allow create, update: if isVerifiedUser()
+        && isValidId(storeId)
+        && isValidFolder(folder)
+        && isValidFileName(fileName)
+        && isStoreOwner(storeId)
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+
+      allow delete: if isVerifiedUser()
+        && isValidId(storeId)
+        && isValidFolder(folder)
+        && isValidFileName(fileName)
+        && isStoreOwner(storeId);
+    }
+  }
+}

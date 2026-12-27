@@ -1,0 +1,394 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access unless explicitly matched and permitted below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 2 && slug.size() <= 64 && slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStoreOwner(storeId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/stores/$(storeId))
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
+    }
+
+    function isStorePublished(storeId) {
+      return exists(/databases/$(database)/documents/stores/$(storeId))
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.isPublished == true;
+    }
+
+    // Atomicity check: confirms that after the current transaction/batch commits,
+    // /slugs/{slug} exists and points to this exact storeId and ownerId.
+    function hasReservedSlugAfter(slug, storeId) {
+      return isValidSlug(slug)
+        && existsAfter(/databases/$(database)/documents/slugs/$(slug))
+        && getAfter(/databases/$(database)/documents/slugs/$(slug)).data.storeId == storeId
+        && getAfter(/databases/$(database)/documents/slugs/$(slug)).data.ownerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/slugs/$(slug)).data.slug == slug;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'planTier', 'subscriptionStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'activeStoreId', 'planTier', 'subscriptionStatus', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('activeStoreId' in data) || (data.activeStoreId is string && data.activeStoreId.size() <= 128))
+        && data.planTier in ['free', 'starter', 'pro']
+        && data.subscriptionStatus in ['active', 'trialing', 'past_due', 'canceled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreSlug(data, slugId) {
+      return data.keys().hasAll(['slug', 'storeId', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'storeId', 'ownerId', 'createdAt', 'updatedAt'])
+        && isValidSlug(slugId)
+        && data.slug is string && data.slug == slugId && data.slug.size() <= 64
+        && isValidId(data.storeId)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStore(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'slug', 'segment', 'whatsapp',
+          'primaryColor', 'secondaryColor', 'accentColor',
+          'isPublished', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'slug', 'segment', 'description', 'whatsapp',
+          'address', 'openingHours', 'logoUrl', 'coverUrl',
+          'primaryColor', 'secondaryColor', 'accentColor',
+          'isPublished', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && isValidSlug(data.slug)
+        && data.segment is string && data.segment.size() >= 2 && data.segment.size() <= 50
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && data.whatsapp is string && data.whatsapp.size() >= 8 && data.whatsapp.size() <= 20 && data.whatsapp.matches('^[0-9+()\\-\\s]{8,20}$')
+        && (!('address' in data) || (data.address is string && data.address.size() <= 200))
+        && (!('openingHours' in data) || (data.openingHours is string && data.openingHours.size() <= 140))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 600))
+        && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 600))
+        && data.primaryColor is string && data.primaryColor.size() == 7 && data.primaryColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.secondaryColor is string && data.secondaryColor.size() == 7 && data.secondaryColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.accentColor is string && data.accentColor.size() == 7 && data.accentColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.isPublished is bool
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data, storeId) {
+      return data.keys().hasAll([
+          'storeId', 'ownerId', 'name', 'category', 'price', 'promoPrice',
+          'isAvailable', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'storeId', 'ownerId', 'name', 'category', 'description',
+          'price', 'promoPrice', 'imageUrl', 'processedImageUrl',
+          'useProcessedInBanner', 'imageProvider', 'imageLicense',
+          'imageSourceUrl', 'imageAttributionLabel',
+          'isAvailable', 'isDemo', 'createdAt', 'updatedAt'
+        ])
+        && data.storeId is string && data.storeId == storeId && data.storeId.size() <= 128
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 50
+        && (!('description' in data) || (data.description is string && data.description.size() <= 500))
+        && (data.price is int || data.price is float) && data.price > 0 && data.price <= 1000000
+        && (data.promoPrice is int || data.promoPrice is float) && data.promoPrice >= 0 && data.promoPrice < data.price
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 600))
+        && (!('processedImageUrl' in data) || (data.processedImageUrl is string && data.processedImageUrl.size() <= 600))
+        && (!('useProcessedInBanner' in data) || data.useProcessedInBanner is bool)
+        && (!('imageProvider' in data) || (data.imageProvider is string && data.imageProvider.size() <= 60))
+        && (!('imageLicense' in data) || (data.imageLicense is string && data.imageLicense.size() <= 100))
+        && (!('imageSourceUrl' in data) || (data.imageSourceUrl is string && data.imageSourceUrl.size() <= 600))
+        && (!('imageAttributionLabel' in data) || (data.imageAttributionLabel is string && data.imageAttributionLabel.size() <= 140))
+        && data.isAvailable is bool
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBanner(data, storeId) {
+      return data.keys().hasAll([
+          'storeId', 'ownerId', 'title', 'ctaText', 'templateId',
+          'format', 'displayPrice', 'originalPrice', 'productName',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'storeId', 'ownerId', 'productId', 'title', 'subtitle', 'ctaText',
+          'badgeText', 'templateId', 'format', 'displayPrice', 'originalPrice',
+          'productName', 'productImageUrl', 'productCount', 'itemsJson',
+          'createdAt', 'updatedAt'
+        ])
+        && data.storeId is string && data.storeId == storeId && data.storeId.size() <= 128
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && (!('productId' in data) || (data.productId is string && data.productId.size() <= 128))
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 90
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 140))
+        && data.ctaText is string && data.ctaText.size() >= 1 && data.ctaText.size() <= 45
+        && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 30))
+        && data.templateId in ['oferta-relampago', 'vitrine-elegante', 'destaque-dia', 'combo-especial']
+        && data.format in ['stories', 'instagram', 'whatsapp', 'whatsapp-status']
+        && (data.displayPrice is int || data.displayPrice is float) && data.displayPrice >= 0 && data.displayPrice <= 1000000
+        && (data.originalPrice is int || data.originalPrice is float) && data.originalPrice >= 0 && data.originalPrice <= 1000000
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 100
+        && (!('productImageUrl' in data) || (data.productImageUrl is string && data.productImageUrl.size() <= 600))
+        && (!('productCount' in data) || (data.productCount is int && data.productCount >= 1 && data.productCount <= 6))
+        && (!('itemsJson' in data) || (data.itemsJson is string && data.itemsJson.size() <= 4500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVisitEvent(data) {
+      return data.keys().hasAll(['visitedAt', 'source'])
+        && data.keys().hasOnly(['visitedAt', 'source'])
+        && data.visitedAt is timestamp
+        && data.visitedAt == request.time
+        && data.source in ['vitrine', 'link', 'qrcode'];
+    }
+
+    function isValidStoreMedia(data, storeId) {
+      return data.keys().hasAll(['storeId', 'ownerId', 'folder', 'contentType', 'dataUrl', 'createdAt'])
+        && data.keys().hasOnly(['storeId', 'ownerId', 'folder', 'contentType', 'dataUrl', 'createdAt'])
+        && data.storeId is string && data.storeId == storeId && data.storeId.size() <= 128
+        && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId.size() <= 128
+        && data.folder in ['logo', 'cover', 'products']
+        && data.contentType in ['image/jpeg', 'image/png', 'image/webp']
+        && data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 400000
+        && data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,.*')
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Private merchant profiles (PII isolated to owner)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().planTier == 'free'
+        && incoming().subscriptionStatus == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().planTier == existing().planTier
+        && incoming().subscriptionStatus == existing().subscriptionStatus
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeStoreId', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Global unique public storefront slug reservations
+    // - Direct lookup (`get`) allowed for resolving public links and checking availability
+    // - Collection scraping (`list`) blocked
+    // - Creation must atomically match a store owned by request.auth.uid with the same slug
+    // - Update forbidden (to rename, create the new slug doc and delete the old one atomically)
+    // - Deletion allowed only by the owner when the store no longer uses this slug or was deleted
+    match /slugs/{slugId} {
+      allow get: if isValidSlug(slugId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidSlug(slugId)
+        && isValidStoreSlug(incoming(), slugId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/stores/$(incoming().storeId))
+        && getAfter(/databases/$(database)/documents/stores/$(incoming().storeId)).data.ownerId == request.auth.uid
+        && getAfter(/databases/$(database)/documents/stores/$(incoming().storeId)).data.slug == slugId;
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidSlug(slugId)
+        && existing().ownerId == request.auth.uid
+        && (
+          !existsAfter(/databases/$(database)/documents/stores/$(existing().storeId))
+          || getAfter(/databases/$(database)/documents/stores/$(existing().storeId)).data.slug != slugId
+        );
+    }
+
+    // Multi-tenant stores
+    match /stores/{storeId} {
+      allow get: if isValidId(storeId)
+        && (existing().isPublished == true || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if existing().isPublished == true
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(storeId)
+        && isValidStore(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasReservedSlugAfter(incoming().slug, storeId);
+      allow update: if isVerifiedUser()
+        && isValidId(storeId)
+        && existing().ownerId == request.auth.uid
+        && isValidStore(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            // Action 1: Update store profile/branding without changing slug
+            incoming().slug == existing().slug
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'segment', 'description', 'whatsapp',
+              'address', 'openingHours', 'logoUrl', 'coverUrl',
+              'primaryColor', 'secondaryColor', 'accentColor',
+              'isPublished', 'isDemo', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            // Action 2: Update store profile and atomically reserve a unique new slug
+            incoming().slug != existing().slug
+            && hasReservedSlugAfter(incoming().slug, storeId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'slug', 'segment', 'description', 'whatsapp',
+              'address', 'openingHours', 'logoUrl', 'coverUrl',
+              'primaryColor', 'secondaryColor', 'accentColor',
+              'isPublished', 'isDemo', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(storeId)
+        && existing().ownerId == request.auth.uid;
+
+      // Store products subcollection
+      match /products/{productId} {
+        allow get: if isValidId(storeId) && isValidId(productId)
+          && (isStorePublished(storeId) || isStoreOwner(storeId));
+        allow list: if isValidId(storeId)
+          && (isStorePublished(storeId) || isStoreOwner(storeId));
+        allow create: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(productId)
+          && isValidProduct(incoming(), storeId)
+          && isStoreOwner(storeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(productId)
+          && isValidProduct(incoming(), storeId)
+          && isStoreOwner(storeId)
+          && existing().storeId == storeId
+          && existing().ownerId == request.auth.uid
+          && incoming().storeId == existing().storeId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'category', 'description', 'price', 'promoPrice',
+            'imageUrl', 'processedImageUrl', 'useProcessedInBanner',
+            'imageProvider', 'imageLicense', 'imageSourceUrl',
+            'imageAttributionLabel', 'isAvailable', 'isDemo', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(productId)
+          && isStoreOwner(storeId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Store promotional banners subcollection (owner only)
+      match /banners/{bannerId} {
+        allow get: if isValidId(storeId) && isValidId(bannerId) && isStoreOwner(storeId);
+        allow list: if isValidId(storeId) && isStoreOwner(storeId);
+        allow create: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(bannerId)
+          && isValidBanner(incoming(), storeId)
+          && isStoreOwner(storeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(bannerId)
+          && isValidBanner(incoming(), storeId)
+          && isStoreOwner(storeId)
+          && existing().storeId == storeId
+          && existing().ownerId == request.auth.uid
+          && incoming().storeId == existing().storeId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'productId', 'title', 'subtitle', 'ctaText', 'badgeText',
+            'templateId', 'format', 'displayPrice', 'originalPrice',
+            'productName', 'productImageUrl', 'productCount', 'itemsJson',
+            'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(bannerId)
+          && isStoreOwner(storeId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Storefront visit events (public create on published stores, owner-only read)
+      match /visits/{visitId} {
+        allow get: if isValidId(storeId) && isValidId(visitId) && isStoreOwner(storeId);
+        allow list: if isValidId(storeId) && isStoreOwner(storeId);
+        allow create: if isValidId(storeId) && isValidId(visitId)
+          && isValidVisitEvent(incoming())
+          && isStorePublished(storeId);
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(visitId)
+          && isStoreOwner(storeId);
+      }
+
+      // Compressed store media assets (public get when store is published, owner-only list/write/delete)
+      match /media/{mediaId} {
+        allow get: if isValidId(storeId) && isValidId(mediaId)
+          && (isStorePublished(storeId) || isStoreOwner(storeId));
+        allow list: if isValidId(storeId) && isStoreOwner(storeId);
+        allow create: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(mediaId)
+          && isValidStoreMedia(incoming(), storeId)
+          && isStoreOwner(storeId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(storeId) && isValidId(mediaId)
+          && isStoreOwner(storeId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}
